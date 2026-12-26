@@ -1,0 +1,82 @@
+import os
+import csv
+import cv2
+
+# --- Configuration Thresholds ---
+INPUT_FOLDER = "sample_images"
+REPORT_FILE = "quality_report.csv"
+MIN_WIDTH = 1280
+MIN_HEIGHT = 720
+BLUR_THRESHOLD = 100.0  # Higher = sharper; below this is flagged as blurry
+
+
+def evaluate_image(filepath):
+    """Inspects an image for resolution, aspect ratio, sharpness, and brightness."""
+    img = cv2.imread(filepath)
+    if img is None:
+        return None
+
+    height, width = img.shape[:2]
+    aspect_ratio = round(width / height, 2)
+
+    # Convert to grayscale for blur and brightness analysis
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    blur_score = round(cv2.Laplacian(gray, cv2.CV_64F).var(), 2)
+    avg_brightness = round(gray.mean(), 2)
+
+    # Automated pass/fail checks
+    issues = []
+    if width < MIN_WIDTH or height < MIN_HEIGHT:
+        issues.append("Low Resolution")
+    if blur_score < BLUR_THRESHOLD:
+        issues.append("Blurry")
+    if avg_brightness < 40:
+        issues.append("Too Dark")
+    elif avg_brightness > 220:
+        issues.append("Overexposed")
+
+    status = "PASS" if not issues else "FAIL"
+
+    return {
+        "filename": os.path.basename(filepath),
+        "width": width,
+        "height": height,
+        "aspect_ratio": aspect_ratio,
+        "sharpness_score": blur_score,
+        "brightness": avg_brightness,
+        "status": status,
+        "issues": ", ".join(issues) if issues else "None",
+    }
+
+
+def main():
+    if not os.path.exists(INPUT_FOLDER):
+        os.makedirs(INPUT_FOLDER)
+        print(f"Created '{INPUT_FOLDER}/'. Add some .jpg or .png images and run again.")
+        return
+
+    valid_exts = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+    results = []
+
+    for filename in sorted(os.listdir(INPUT_FOLDER)):
+        if filename.lower().endswith(valid_exts):
+            path = os.path.join(INPUT_FOLDER, filename)
+            metrics = evaluate_image(path)
+            if metrics:
+                results.append(metrics)
+
+    if not results:
+        print(f"No valid images found in '{INPUT_FOLDER}/'.")
+        return
+
+    # Export reproducible CSV report
+    with open(REPORT_FILE, mode="w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=results[0].keys())
+        writer.writeheader()
+        writer.writerows(results)
+
+    print(f"Checked {len(results)} image(s). Report saved to '{REPORT_FILE}'.")
+
+
+if __name__ == "__main__":
+    main()
